@@ -60,6 +60,8 @@ const config = {
 				'/pages/boids/og.png',
 				'/pages/convolution',
 				'/pages/convolution/og.png',
+				'/pages/depth-of-field-without-blur',
+				'/pages/depth-of-field-without-blur/og.png',
 				'/pages/hertzsprung-russell-diagram',
 				'/pages/hertzsprung-russell-diagram/og.png',
 				'/pages/maze-solving',
