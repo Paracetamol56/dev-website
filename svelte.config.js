@@ -76,6 +76,8 @@ const config = {
 				'/pages/privacy-policy/og.png',
 				'/pages/raspberry-pi-fan-controller',
 				'/pages/raspberry-pi-fan-controller/og.png',
+				'/pages/simulating-galaxies-on-the-gpu',
+				'/pages/simulating-galaxies-on-the-gpu/og.png',
 				'/pages/temperature-history',
 				'/pages/temperature-history/og.png',
 				'/pages/what-s-on-my-homelab-part-1',
