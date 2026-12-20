@@ -64,6 +64,8 @@ const config = {
 				'/pages/depth-of-field-without-blur/og.png',
 				'/pages/hertzsprung-russell-diagram',
 				'/pages/hertzsprung-russell-diagram/og.png',
+				'/pages/mapping-numbers-to-colours',
+				'/pages/mapping-numbers-to-colours/og.png',
 				'/pages/maze-solving',
 				'/pages/maze-solving/og.png',
 				'/pages/mnist-classification',
