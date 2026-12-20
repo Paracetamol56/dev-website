@@ -35,7 +35,7 @@
 	}
 </script>
 
-<Figure caption="Keep the lightness strip smooth, and the rest is a matter of taste.">
+<Figure>
 	<div class="flex flex-wrap gap-x-10 gap-y-4">
 		<Slider label="Start lightness" min={0} max={1} step={0.01} value={start} />
 		<Slider label="End lightness" min={0} max={1} step={0.01} value={end} />
