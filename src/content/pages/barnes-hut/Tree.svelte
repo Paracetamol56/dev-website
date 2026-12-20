@@ -1,171 +1,175 @@
 <script lang="ts">
+	import Button from '$lib/components/ui/Button.svelte';
+	import { Tone } from '$lib/components/ui/styles';
+	import { TextSize } from '$lib/components/ui/typography';
 	import * as d3 from 'd3';
-	import { type Point, type Node, generatePoints } from './utils';
-	import { onMount } from 'svelte';
+	import type { Point } from './utils';
 
-	let map: SVGSVGElement;
-	let mapWidth: number;
-	let mapHeight: number;
-	let graph: SVGSVGElement;
-	let graphWidth: number;
-	let graphHeight: number;
-	let graphMargin: number = 20;
-
-	let points: Point[] = [];
-	let selected: Point[] = [];
-	let nodes: Node[] = [];
-	let totalPoints: number = 0;
-
-	const quadtree = d3.quadtree().extent([
-		[0, 0],
-		[1000, 1000]
-	]);
-	$: mapX = d3.scaleLinear().domain([0, 1000]).range([0, mapWidth]);
-	$: mapY = d3.scaleLinear().domain([0, 1000]).range([0, mapHeight]);
-
-	let root: d3.HierarchyNode<unknown>;
-	let tree: d3.TreeLayout<unknown>;
-	$: {
-		tree = d3.tree().size([graphHeight - graphMargin * 2, graphWidth - graphMargin * 2]);
-		update();
+	interface Cell extends Point {
+		size: number;
+		points: Point[];
+		children: Cell[];
 	}
 
-	function update() {
-		nodes = [];
-		quadtree.visit((node, x1, y1, x2, y2) => {
-			if (node.length) {
-				const halfW = (x2 - x1) / 2;
-				const halfH = (y2 - y1) / 2;
-				nodes.push({
-					l1: { x: x1 + halfW, y: y1 },
-					l2: { x: x2, y: y1 + halfH },
-					l3: { x: x1 + halfW, y: y2 },
-					l4: { x: x1, y: y1 + halfH },
-					opacity: Math.max(0.25, halfW / 100)
-				});
-			}
-		});
-		// Convert the quadtree into a hierarchy
-		root = d3.hierarchy(quadtree.root(), (d) => {
-			return Array.isArray(d) ? d : undefined;
-		});
-		tree(root);
-	}
+	const SIZE = 400;
+	const MARGIN = 16;
+	const MAX_DEPTH = 8;
 
-	function addPoint(e: MouseEvent) {
-		const rect = map.getBoundingClientRect();
-		const x = ((e.clientX - rect.left) / mapWidth) * 1000;
-		const y = ((e.clientY - rect.top) / mapHeight) * 1000;
-		points.push({
-			x,
-			y
-		});
-		quadtree.add([x, y]);
-		totalPoints = points.length;
-		update();
-	}
+	const random = d3.randomLcg(0.42);
+	const spread = d3.randomNormal.source(random)(0.45, 0.17);
+	const randomPoint = (): Point => {
+		const [x, y] = random() < 0.7 ? [spread(), spread()] : [random(), random()];
+		return x >= 0 && x < 1 && y >= 0 && y < 1 ? { x: x * SIZE, y: y * SIZE } : randomPoint();
+	};
+	const randomPoints = (count: number) => Array.from({ length: count }, randomPoint);
 
-	function nodeEnter(node: d3.HierarchyNode<unknown>) {
-		if (node.data === undefined) return;
-		// node.data is a tree, loop through it and get all the points as [x, y] arrays
-		selected = node
-			.descendants()
-			.map((d: any) => {
-				if (d.data === undefined) return;
-				if (d.data.length === 4) return;
-				return {
-					x: d.data.data[0],
-					y: d.data.data[1]
-				};
+	function split(x: number, y: number, size: number, points: Point[], depth = 0): Cell {
+		const half = size / 2;
+		const corners =
+			points.length > 1 && depth < MAX_DEPTH ? d3.cross([x, x + half], [y, y + half]) : [];
+		const children = corners
+			.map(([left, top]) => {
+				const inside = points.filter(
+					(point) =>
+						point.x >= left && point.x < left + half && point.y >= top && point.y < top + half
+				);
+				return split(left, top, half, inside, depth + 1);
 			})
-			.filter((d) => d !== undefined) as Point[];
+			.filter((child) => child.points.length);
+		return { x, y, size, points, children };
 	}
 
-	function nodeLeave(node: d3.HierarchyNode<unknown>) {
-		selected = [];
+	const layout = d3.tree<Cell>().size([SIZE - 2 * MARGIN, SIZE - 2 * MARGIN]);
+	type TreeNode = d3.HierarchyPointNode<Cell>;
+
+	function findNode(node: TreeNode, { x, y }: Point): TreeNode {
+		const child = node.children?.find(
+			({ data }) => x >= data.x && x < data.x + data.size && y >= data.y && y < data.y + data.size
+		);
+		return child ? findNode(child, { x, y }) : node;
 	}
 
-	onMount(() => {
-		// Add 3 random points
-		const point = generatePoints(3);
-		points.push(...point);
-		quadtree.addAll(point.map((d) => [d.x, d.y] as [number, number]));
-		totalPoints = points.length;
-		update();
-	});
+	let points = randomPoints(24);
+	let pointer: Point | null = null;
+	let hovered: TreeNode | null = null;
+
+	$: root = layout(d3.hierarchy(split(0, 0, SIZE, points)));
+	$: nodes = root.descendants();
+	$: radius = Math.min(5, Math.max(2, 130 / root.leaves().length));
+	$: active = hovered ?? (pointer && findNode(root, pointer));
+	$: branch = new Set(active?.ancestors());
+	$: selected = new Set(active?.data.points);
+
+	const link = d3
+		.linkVertical<d3.HierarchyPointLink<Cell>, TreeNode>()
+		.x((node) => node.x)
+		.y((node) => node.y);
+
+	function position(event: MouseEvent): Point {
+		const [x, y] = d3.pointer(event);
+		const inside = (value: number) => Math.min(Math.max(value, 0), SIZE - 0.01);
+		return { x: inside(x), y: inside(y) };
+	}
+
+	function update(next: Point[]) {
+		hovered = null;
+		points = next;
+	}
 </script>
 
-<section>
-	<div class="flex flex-col lg:flex-row gap-4">
-		<div
-			class="bg-ctp-mantle shadow-md shadow-ctp-crust rounded-md lg:flex-grow max-w-2xl aspect-square"
-			bind:clientWidth={mapWidth}
-			bind:clientHeight={mapHeight}
-		>
-			{#key totalPoints}
-				<!-- svelte-ignore a11y-click-events-have-key-events -->
-				<!-- svelte-ignore a11y-no-static-element-interactions -->
-				<svg bind:this={map} width={mapWidth} height={mapHeight} on:click={addPoint}>
-					{#each points as point}
-						<circle cx={mapX(point.x)} cy={mapY(point.y)} r="1.5" class="fill-ctp-mauve" />
-					{/each}
-					{#each selected as point}
-						<circle cx={mapX(point.x)} cy={mapY(point.y)} r="2" class="fill-ctp-red" />
-					{/each}
-					<g fill="none" stroke="currentColor" stroke-width="1.5">
-						{#each nodes as node}
-							<line
-								x1={mapX(node.l1.x)}
-								y1={mapY(node.l1.y)}
-								x2={mapX(node.l3.x)}
-								y2={mapY(node.l3.y)}
-								opacity={node.opacity}
-							/>
-							<line
-								x1={mapX(node.l2.x)}
-								y1={mapY(node.l2.y)}
-								x2={mapX(node.l4.x)}
-								y2={mapY(node.l4.y)}
-								opacity={node.opacity}
-							/>
-						{/each}
-					</g>
-				</svg>
-			{/key}
-		</div>
-		<div
-			class="bg-ctp-mantle shadow-md shadow-ctp-crust rounded-md overflow-auto max-w-2xl aspect-square lg:max-w-full min-h-96 lg:flex-1"
-			bind:clientWidth={graphWidth}
-			bind:clientHeight={graphHeight}
-		>
-			<svg bind:this={graph} width={graphWidth} height={graphHeight}>
-				<g>
-					{#if root}
-						{#each root.descendants().slice(1) as link}
-							<path
-								class="stroke-ctp-lavender fill-none"
-								d={`
-              M ${link.y + graphMargin}, ${link.x + graphMargin}
-              C ${(link.y + link.parent.y) / 2 + graphMargin} ${link.x + graphMargin},
-                ${(link.y + link.parent.y) / 2 + graphMargin} ${link.parent.x + graphMargin},
-                ${link.parent.y + graphMargin} ${link.parent.x + graphMargin}
-                `}
-							/>
-						{/each}
-						{#each root.descendants() as node}
-							<circle
-								cx={node.y + graphMargin}
-								cy={node.x + graphMargin}
-								r="5"
-								class="fill-ctp-mauve hover:fill-ctp-red"
-								on:mouseenter={() => nodeEnter(node)}
-								on:mouseleave={() => nodeLeave(node)}
-								role="none"
-							/>
-						{/each}
-					{/if}
-				</g>
+<figure class="mx-auto my-8 max-w-4xl">
+	<div class="flex flex-col gap-4 rounded-md bg-ctp-mantle p-4 shadow-md shadow-ctp-crust sm:p-6">
+		<div class="grid gap-6 md:grid-cols-2">
+			<!-- svelte-ignore a11y_click_events_have_key_events a11y_no_noninteractive_element_interactions -->
+			<svg
+				viewBox="0 0 {SIZE} {SIZE}"
+				class="w-full cursor-crosshair rounded bg-ctp-crust"
+				role="img"
+				aria-label="Points in a square, divided until each part holds a single point"
+				on:click={(event) => update([...points, position(event)])}
+				on:pointermove={(event) => (pointer = position(event))}
+				on:pointerleave={() => (pointer = null)}
+			>
+				{#each nodes as node}
+					{@const { x, y, size } = node.data}
+					<rect {x} {y} width={size} height={size} class="fill-ctp-mauve" fill-opacity="0.07" />
+				{/each}
+				{#each nodes.filter((node) => node.children) as { data: { x, y, size } }}
+					<path
+						d="M{x + size / 2},{y}v{size}M{x},{y + size / 2}h{size}"
+						class="stroke-ctp-mauve"
+						stroke-opacity="0.5"
+					/>
+				{/each}
+				{#each [...branch] as { data: { x, y, size } }}
+					<rect
+						{x}
+						{y}
+						width={size}
+						height={size}
+						class="fill-none stroke-ctp-peach"
+						stroke-width="2"
+					/>
+				{/each}
+				{#each points as point}
+					<circle
+						cx={point.x}
+						cy={point.y}
+						r="3"
+						class={selected.has(point) ? 'fill-ctp-peach' : 'fill-ctp-text'}
+					/>
+				{/each}
+			</svg>
+			<svg
+				viewBox="{-MARGIN} {-MARGIN} {SIZE} {SIZE}"
+				class="w-full"
+				role="img"
+				aria-label="The same squares as a tree, from the whole space down to each point"
+			>
+				{#each root.links() as edge}
+					{@const highlighted = branch.has(edge.target)}
+					<path
+						d={link(edge)}
+						class="fill-none {highlighted ? 'stroke-ctp-peach' : 'stroke-ctp-surface2'}"
+						stroke-width={highlighted ? 2 : 1}
+					/>
+				{/each}
+				{#each nodes as node}
+					{@const color = branch.has(node)
+						? 'fill-ctp-peach'
+						: node.children
+						? 'fill-ctp-mauve'
+						: 'fill-ctp-text'}
+					<rect
+						x={node.x - radius}
+						y={node.y - radius}
+						width={2 * radius}
+						height={2 * radius}
+						rx={node.children ? 1 : radius}
+						class={color}
+					/>
+					<circle
+						cx={node.x}
+						cy={node.y}
+						r={radius + 5}
+						fill="transparent"
+						role="presentation"
+						on:pointerenter={() => (hovered = node)}
+						on:pointerleave={() => (hovered = null)}
+					/>
+				{/each}
 			</svg>
 		</div>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button size={TextSize.Sm} on:click={() => update([...points, ...randomPoints(10)])}>
+				Add 10 points
+			</Button>
+			<Button size={TextSize.Sm} tone={Tone.Neutral} on:click={() => update([])}>Clear</Button>
+			<span class="ml-auto text-sm text-ctp-subtext0">
+				{points.length}
+				{points.length === 1 ? 'point' : 'points'}, {root.height + 1}
+				{root.height ? 'levels' : 'level'}
+			</span>
+		</div>
 	</div>
-</section>
+</figure>

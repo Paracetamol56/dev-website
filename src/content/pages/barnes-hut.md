@@ -13,6 +13,7 @@ listed: true
 <script>
   import BarnesHut from './barnes-hut/BarnesHut.svelte';
   import Compexity from './barnes-hut/Complexity.svelte';
+  import Simulation from './barnes-hut/Simulation.svelte';
   import Tree from './barnes-hut/Tree.svelte';
   import Button from '$lib/components/ui/Button.svelte';
 </script>
@@ -52,21 +53,26 @@ The Barnes-Hut algorithm is an algorithm for n-body simulations. It is based on 
 
 The algorithm is based on [quadtrees](https://en.wikipedia.org/wiki/Quadtree) for 2D simulations or [octrees](https://en.wikipedia.org/wiki/Octree) for 3D simulations. These are data structures that partition space into smaller regions. Each region can contain a maximum number of objects, and if that number is exceeded, the region is subdivided into 4 (or 8) smaller regions. This is done recursively until the maximum number of objects per region is not exceeded.
 
-In this example, you can add objects to the simulation by clicking on the canvas.
+Here, a square is divided as soon as it holds more than one point. Click to add points, and hover a square or the tree to see the matching branch.
 
 <Tree />
 
 ## Barnes-Hut in action (and in 3D)
 
-This is a simulation of a galaxy with 10000 stars. Their positions and velocities are computed on the CPU, and the rendering is done on the GPU with WebGL.
+This is a simulation of a galaxy with up to 200,000 stars. Their positions and velocities are computed on the CPU, using all its cores, and WebGL displays the result.
 This component is made in C++ and compiled to WebAssembly.
 
+**Update:** there is now [a GPU version](/pages/simulating-galaxies-on-the-gpu) that handles a million stars.
+
+Choose the number of stars and the shape of the galaxy, then press Start. Drag to turn around the galaxy and scroll to zoom.
+
+In 3d, the core idea is the same but we use an octree (8 children per node) instead of a quadtree (4 children per node). Check "Show octants" to see it.
+
+The "Theta" slider sets how far the approximation goes: a group of stars counts as a single one when its width divided by its distance is below theta. A higher value is faster, but less accurate.
+
 **Your browser must support WebAssembly. Mobile devices are strongly discouraged.**
-**Refresh the page if the simulation is not working on initial load.**
 
-In 3d, the core idea is the same but we use an octree (8 children per node) instead of a quadtree (4 children per node).
-
-<iframe src="/files/barnes-hut/barnes-hut.html" title="Barnes-Hut WASM simulation" style="width: 800px; height: 800px; border: none; margin: 0 auto;"></iframe>
+<Simulation />
 
 <div class="mt-4 flex justify-center">
   <a
